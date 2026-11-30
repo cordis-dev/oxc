@@ -79,6 +79,8 @@ mod lint_runner;
 // fork(cordis-dev): fork-only autofixes, see fork_fixes/mod.rs
 mod fork_fixes;
 
+pub use crate::service::set_extends_root; // fork(cordis-dev)
+
 pub use crate::config::{normalize_rule_name, plugins::normalize_plugin_name};
 pub use crate::disable_directives::{
     DirectivePrefix, DisableDirectives, DisableRuleComment, RuleCommentRule, RuleCommentType,

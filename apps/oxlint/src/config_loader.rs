@@ -358,6 +358,7 @@ impl<'a> ConfigLoader<'a> {
         paths: impl IntoIterator<Item = DiscoveredConfigFile>,
         root_config_dir: Option<&Path>,
     ) -> (Vec<LoadedConfig>, Vec<ConfigLoadError>) {
+        let _extends_root = oxc_linter::set_extends_root(root_config_dir); // fork(cordis-dev)
         let mut configs = Vec::new();
         let mut errors = Vec::new();
 
@@ -634,6 +635,7 @@ impl<'a> ConfigLoader<'a> {
         search_for_nested_configs: bool,
         enable_plugins: &EnablePlugins,
     ) -> Result<LoadedConfigs, CliConfigLoadError> {
+        let _extends_root = oxc_linter::set_extends_root(Some(cwd)); // fork(cordis-dev)
         let mut oxlintrc = match self.load_root_config(cwd, config_path) {
             Ok(config) => config,
             Err(err) => return Err(CliConfigLoadError::RootConfig(err)),

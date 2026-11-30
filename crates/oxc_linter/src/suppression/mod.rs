@@ -211,6 +211,7 @@ impl SuppressionManager {
         cwd: &Path,
     ) -> FxHashMap<Filename, FileSuppressionsMap> {
         let mut result: FxHashMap<Filename, FileSuppressionsMap> = FxHashMap::default();
+        let confined = crate::service::ConfinedFileSystem::in_directory(cwd); // fork(cordis-dev)
 
         for (filename, static_rules) in static_map.iter() {
             if let Some(runtime_rules) = runtime_map.get(filename) {
@@ -231,7 +232,8 @@ impl SuppressionManager {
             } else {
                 // File not linted this run — check if it still exists on disk
                 let file_path = cwd.join(filename.to_string());
-                if file_path.exists() {
+                // fork(cordis-dev): keeps an entry outside `cwd` without opening its path.
+                if confined.check_before_opening(&file_path).is_err() || file_path.exists() {
                     result.insert(filename.clone(), static_rules.clone());
                 }
                 // File doesn't exist on disk — drop it (deleted file cleanup)

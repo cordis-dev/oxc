@@ -10,6 +10,9 @@ use oxc_diagnostics::DiagnosticSender;
 
 use crate::{Linter, RuleTimingStore, suppression::DiffManager};
 
+mod confined_file_system; // fork(cordis-dev)
+// fork(cordis-dev)
+pub use confined_file_system::{ConfinedFileSystem, check_config_extends, set_extends_root};
 mod runtime;
 use runtime::Runtime;
 pub use runtime::{OsFileSystem, RuntimeFileSystem};

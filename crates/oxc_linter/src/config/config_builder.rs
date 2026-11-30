@@ -205,6 +205,7 @@ impl ConfigStoreBuilder {
                     None => path,
                 };
 
+                crate::service::check_config_extends(path)?; // fork(cordis-dev): before it is opened
                 let extends_oxlintrc = Oxlintrc::from_file(path).map_err(|e| {
                     ConfigBuilderError::InvalidConfigFile {
                         file: path.display().to_string(),

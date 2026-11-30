@@ -23,6 +23,18 @@
 //!   `output_formatter/github.rs`: the `fix=` property; `output_formatter/mod.rs`: registers the
 //!   fork-only `json2` format (`output_formatter/json2.rs`).
 //!
+//! Import resolution, config `extends` and the pruning of suppressions that stay inside the linted
+//! repository (`service/confined_file_system.rs`) add these marked hunks:
+//!
+//! - `service/mod.rs`: `mod confined_file_system;` and its exports; `lib.rs`: exports
+//!   `set_extends_root`.
+//! - `apps/oxlint`, `config_loader.rs` `load_many` and `load_root_and_nested`, and
+//!   `lsp/server_linter.rs` `build`: call `set_extends_root` with the linted folder.
+//! - `suppression/mod.rs` `compute_prune`: checks a path before `exists` opens it.
+//! - `config/config_builder.rs`: calls `check_config_extends` before an `extends` file is opened.
+//! - `service/runtime.rs`: the `Resolver` import, `get_resolver`, which takes `cwd`, and its call in
+//!   `Runtime::new`.
+//!
 //! ## How it works
 //!
 //! Every native diagnostic passes through `LintContext::add_diagnostic`. When fixes are being built

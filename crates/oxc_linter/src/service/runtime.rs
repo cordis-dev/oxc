@@ -21,7 +21,6 @@ use smallvec::SmallVec;
 use oxc_allocator::{Allocator, AllocatorGuard, AllocatorPool, ArenaBox};
 use oxc_diagnostics::{DiagnosticSender, DiagnosticService, Error, OxcDiagnostic};
 use oxc_parser::{ParseOptions, Parser, Token, config::RuntimeParserConfig};
-use oxc_resolver::Resolver;
 use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{SourceType, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
@@ -37,6 +36,8 @@ use crate::{
 };
 
 use super::LintServiceOptions;
+// fork(cordis-dev): replaces `oxc_resolver::Resolver`.
+use super::confined_file_system::{ConfinedFileSystem, Resolver};
 
 type ModulesByPath =
     papaya::HashMap<Arc<OsStr>, SmallVec<[Arc<ModuleRecord>; 1]>, BuildHasherDefault<FxHasher>>;
@@ -396,7 +397,9 @@ impl Runtime {
         #[cfg(not(all(target_pointer_width = "64", target_endian = "little")))]
         let allocator_pool = AllocatorPool::new(thread_count);
 
-        let resolver = options.cross_module.then(|| Self::get_resolver(options.tsconfig));
+        // fork(cordis-dev): pass `cwd`.
+        let resolver =
+            options.cross_module.then(|| Self::get_resolver(&options.cwd, options.tsconfig));
 
         Self {
             allocator_pool,
@@ -431,7 +434,8 @@ impl Runtime {
         self.disable_directives_map = map;
     }
 
-    fn get_resolver(tsconfig_path: Option<PathBuf>) -> Resolver {
+    // fork(cordis-dev): takes `cwd`.
+    fn get_resolver(cwd: &Path, tsconfig_path: Option<PathBuf>) -> Resolver {
         use oxc_resolver::{
             ResolveOptions, TsconfigDiscovery, TsconfigOptions, TsconfigReferences,
         };
@@ -450,7 +454,8 @@ impl Runtime {
                 (".cjs".into(), vec![".cjs".into(), ".cts".into()]),
             ]
         });
-        Resolver::new(ResolveOptions {
+        // fork(cordis-dev): keeps resolution inside `cwd`, see `confined_file_system.rs`.
+        ConfinedFileSystem::in_directory(cwd).into_resolver(ResolveOptions {
             extensions: VALID_EXTENSIONS.iter().map(|ext| format!(".{ext}")).collect(),
             main_fields: vec!["module".into(), "main".into()],
             condition_names: vec!["module".into(), "import".into()],

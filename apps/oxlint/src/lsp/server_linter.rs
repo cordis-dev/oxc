@@ -94,6 +94,7 @@ impl ServerLinterBuilder {
             }
         };
         let root_path = uri_to_file_path(root_uri).unwrap();
+        let _extends_root = oxc_linter::set_extends_root(Some(&root_path)); // fork(cordis-dev)
         let mut external_linter = self.external_linter.as_ref();
         let mut external_plugin_store = ExternalPluginStore::new(external_linter.is_some());
         // create a set for config errors, because if the main config fails to load,
