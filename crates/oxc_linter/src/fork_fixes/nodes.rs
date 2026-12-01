@@ -36,8 +36,7 @@ thread_local! {
 }
 
 pub fn file_key(nodes: &AstNodes) -> FileKey {
-    let span_at =
-        |index: usize| nodes.iter().nth(index).map(|node| node.kind().span()).unwrap_or_default();
+    let span_at = |index: usize| nodes.iter().nth(index).map_or_default(|node| node.kind().span());
     FileKey {
         nodes_addr: std::ptr::from_ref(nodes) as usize,
         len: nodes.len(),
