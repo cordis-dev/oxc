@@ -198,6 +198,7 @@ fn test() {
         ("let a; x = a && (a = b)", "let a; x = a &&= b", None, FixKind::SafeFix),
         ("let a; (a || (a = b)) ? c : d", "let a; (a ||= b) ? c : d", None, FixKind::SafeFix),
         ("let a; !(a || (a = b))", "let a; !(a ||= b)", None, FixKind::SafeFix),
+        ("let a; ({ [a || (a = b)]() {} })", "let a; ({ [a ||= b]() {} })", None, FixKind::SafeFix),
         // `if`
         ("let a; if (!a) a = b;", "let a; a ||= b;", ifs.clone(), FixKind::SafeFix),
         ("let a; if (!a) { a = b }", "let a; a ||= b;", ifs.clone(), FixKind::SafeFix),

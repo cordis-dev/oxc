@@ -1,9 +1,8 @@
 //! `eslint/no-void`: upgrade upstream's suggestion to a safe fix where it is provably correct.
 //!
-//! Upstream suggests replacing any `void x` with `undefined`. That drops the side effects of `x`
-//! and is wrong where `undefined` is shadowed, so it stays a suggestion in general. When the operand
-//! is a literal and `undefined` is the unshadowed global, `void 0` and `undefined` are the same value,
-//! so the fork applies it as a safe fix. Upstream's suggestion is kept as the second option.
+//! Upstream suggests `undefined` only when the operand is a literal and `undefined` is not shadowed.
+//! There, `void 0` and `undefined` are the same value, so the fork applies it as a safe fix for the
+//! literals listed below. Upstream's suggestion is kept as the second option.
 
 use oxc_ast::{AstKind, ast::Expression};
 
@@ -51,9 +50,9 @@ fn test() {
         ("f(void 0)", "f(undefined)", None, FixKind::SafeFix),
         ("var a = void (0)", "var a = undefined", None, FixKind::SafeFix),
         ("var a = void 'x'", "var a = undefined", None, FixKind::SafeFix),
-        // The operand has side effects: only upstream's suggestion.
+        // The operand has side effects: no fix, and no suggestion from upstream either.
         ("var a = void foo()", "var a = void foo()", None, FixKind::SafeFix),
-        ("var a = void foo()", "var a = undefined", None, FixKind::Suggestion),
+        ("var a = void foo()", "var a = void foo()", None, FixKind::Suggestion),
         // `undefined` is shadowed.
         (
             "function f(undefined) { return void 0 }",

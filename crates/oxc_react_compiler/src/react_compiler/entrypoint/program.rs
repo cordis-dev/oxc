@@ -618,18 +618,12 @@ fn calls_hooks_or_creates_jsx_in_expr(expr: &Expression) -> bool {
             // Object methods (`{ foo() {} }`, getters/setters): Babel modeled these
             // as `ObjectMethod` and traversed their body statements. Regular
             // properties traverse their value (nested functions are skipped).
-            ObjectPropertyKind::ObjectProperty(p) => {
-                if p.method || matches!(p.kind, PropertyKind::Get | PropertyKind::Set) {
-                    if let Expression::FunctionExpression(func) = &p.value
-                        && let Some(body) = &func.body
-                    {
-                        return calls_hooks_or_creates_jsx_in_stmts(&body.statements);
-                    }
-                    false
-                } else {
-                    calls_hooks_or_creates_jsx_in_expr(&p.value)
-                }
-            }
+            ObjectPropertyKind::MethodProperty(p) => p
+                .value
+                .body
+                .as_ref()
+                .is_some_and(|body| calls_hooks_or_creates_jsx_in_stmts(&body.statements)),
+            ObjectPropertyKind::ObjectProperty(p) => calls_hooks_or_creates_jsx_in_expr(&p.value),
         }),
         Expression::ParenthesizedExpression(paren) => {
             calls_hooks_or_creates_jsx_in_expr(&paren.expression)
@@ -964,7 +958,7 @@ fn get_component_or_hook_like(
 
 /// Extract the callee name from a CallExpression if it's a React API call
 /// (forwardRef, memo, React.forwardRef, React.memo).
-fn get_callee_name_if_react_api<'ast>(callee: &Expression<'ast>) -> Option<&'ast str> {
+pub fn react_wrapper_callee_name<'ast>(callee: &Expression<'ast>) -> Option<&'ast str> {
     match callee {
         Expression::Identifier(id) => {
             if id.name == "forwardRef" || id.name == "memo" {
@@ -1837,7 +1831,7 @@ impl<'a, 'b, 'ast> DiscoveryWalker<'a, 'b, 'ast> {
                 self.walk_arrow(node, name);
             }
             Expression::CallExpression(node) => {
-                let callee_name = get_callee_name_if_react_api(&node.callee);
+                let callee_name = react_wrapper_callee_name(&node.callee);
                 // Upstream `getFunctionName` only consults a function's direct parent
                 // (declarator/assignment/property), so a declarator name never names
                 // a function nested in call arguments; forwardRef/memo callbacks are
@@ -1983,23 +1977,23 @@ impl<'a, 'b, 'ast> DiscoveryWalker<'a, 'b, 'ast> {
                 if p.key.is_computed() {
                     self.walk_property_key(&p.key);
                 }
-                // Object methods (`{ foo() {} }`, getters/setters): Babel modeled
-                // these as `ObjectMethod` and walked the body without queuing the
-                // method itself; the body is the value FunctionExpression's body.
-                let is_method = p.method || matches!(p.kind, PropertyKind::Get | PropertyKind::Set);
-                if is_method {
-                    if let Expression::FunctionExpression(func) = &p.value {
-                        let pushed = self.try_push_scope(func.scope_id.get());
-                        self.walk_formal_parameters(&func.params);
-                        if let Some(body) = &func.body {
-                            self.walk_function_body_block(body);
-                        }
-                        if pushed {
-                            self.scope_stack.pop();
-                        }
-                    }
-                } else {
-                    self.walk_expression(&p.value);
+                self.walk_expression(&p.value);
+            }
+            // Object methods (`{ foo() {} }`, getters/setters): Babel modeled
+            // these as `ObjectMethod` and walked the body without queuing the
+            // method itself.
+            ObjectPropertyKind::MethodProperty(p) => {
+                if p.key.is_computed() {
+                    self.walk_property_key(&p.key);
+                }
+                let func = &p.value;
+                let pushed = self.try_push_scope(func.scope_id.get());
+                self.walk_formal_parameters(&func.params);
+                if let Some(body) = &func.body {
+                    self.walk_function_body_block(body);
+                }
+                if pushed {
+                    self.scope_stack.pop();
                 }
             }
         }
@@ -2074,7 +2068,7 @@ fn find_functions_to_compile<'b, 'ast>(
 /// is enough; the JSX/hook body scan is left to discovery.
 ///
 /// The forwardRef/memo path needs an identifier named `memo`, `forwardRef`,
-/// or `React` in callee position of a call [`get_callee_name_if_react_api`]
+/// or `React` in callee position of a call [`react_wrapper_callee_name`]
 /// recognizes, so checking the reference shapes of those three names —
 /// bindings and unresolved globals — covers wrapped anonymous functions.
 ///
@@ -2194,7 +2188,7 @@ fn declarator_name_for<'a>(nodes: &AstNodes<'a>, mut node_id: NodeId) -> Option<
 }
 
 /// Whether a reference sits in callee position of a call that
-/// [`get_callee_name_if_react_api`] recognizes — directly (`memo(...)`) or as
+/// [`react_wrapper_callee_name`] recognizes — directly (`memo(...)`) or as
 /// the object of a called member (`React.memo(...)`).
 fn is_wrapper_callee(nodes: &AstNodes, node_id: NodeId) -> bool {
     let node_address = nodes.get_node(node_id).address();
@@ -2209,7 +2203,7 @@ fn is_wrapper_callee(nodes: &AstNodes, node_id: NodeId) -> bool {
         }
         _ => return false,
     };
-    get_callee_name_if_react_api(&call.callee).is_some()
+    react_wrapper_callee_name(&call.callee).is_some()
 }
 
 struct CompiledFunction<'a, 'b, 'p, 's> {

@@ -53,6 +53,11 @@ pub fn fix(fcx: &FixCtx) -> Vec<RuleFix> {
                         computed: p.key.is_computed(),
                         name: member_name(&p.key),
                     },
+                    ObjectPropertyKind::MethodProperty(p) => Member {
+                        span: p.span,
+                        computed: p.key.is_computed(),
+                        name: member_name(&p.key),
+                    },
                     ObjectPropertyKind::SpreadProperty(p) => {
                         Member { span: p.span, computed: true, name: None }
                     }

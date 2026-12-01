@@ -79,6 +79,7 @@ pub fn assignment_fits_at(fcx: &FixCtx, node_id: oxc_semantic::NodeId) -> bool {
         | AstKind::SequenceExpression(_)
         | AstKind::ArrayExpression(_)
         | AstKind::ObjectProperty(_)
+        | AstKind::ObjectMethodProperty(_)
         | AstKind::TemplateLiteral(_)
         | AstKind::SpreadElement(_)
         | AstKind::YieldExpression(_)
