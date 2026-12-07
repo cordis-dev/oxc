@@ -102,7 +102,7 @@ pub(super) fn innermost<'n, 'a>(
 #[cfg(test)]
 mod test {
     use oxc_allocator::Allocator;
-    use oxc_parser::Parser;
+    use oxc_parser::Source;
     use oxc_semantic::{AstNode, SemanticBuilder};
     use oxc_span::{GetSpan, SourceType, Span};
 
@@ -111,7 +111,7 @@ mod test {
     fn index_matches_linear_scan() {
         let source = "function f(a = 1) { if (a) { return [a, { b: `x${a}y` }]; } }\nclass C { #p = 1; m() { return this.#p; } }\nlabel: for (const x of y) { x?.z?.(1); }";
         let allocator = Allocator::default();
-        let ret = Parser::new(&allocator, source, SourceType::mjs()).parse();
+        let ret = Source::from_str(source, SourceType::mjs(), &allocator).parse();
         let semantic = SemanticBuilder::new().build(&ret.program).semantic;
         let nodes = semantic.nodes();
         let linear = |span: Span| {

@@ -2,9 +2,9 @@ use oxc_ecmascript::side_effects::PropertyReadSideEffects;
 use oxc_span::SourceType;
 
 use crate::{
-    CompressOptions, CompressOptionsUnused, TreeShakeOptions, default_options, test, test_options,
-    test_options_source_type, test_same, test_same_options, test_same_options_source_type,
-    test_same_smallest, test_smallest,
+    CompressOptions, CompressOptionsKeepNames, CompressOptionsUnused, TreeShakeOptions,
+    default_options, test, test_options, test_options_source_type, test_same, test_same_options,
+    test_same_options_source_type, test_same_smallest, test_smallest,
 };
 
 #[test]
@@ -252,6 +252,91 @@ fn test_new_constructor_side_effect() {
     test_same("new Int8Array(x)");
     test_same("new Int8Array([1, 2])");
     test_same("var Int8Array; new Int8Array()");
+}
+
+#[test]
+fn test_drop_unused_inline_class_instantiations() {
+    for options in [CompressOptions::smallest(), CompressOptions::dce()] {
+        for source in [
+            "new class {}",
+            "new class extends Error { name = `StaleReactionError`; message = 'stale'; }",
+            "var unused = new class extends Error { field; }",
+            "var Base = class { parse() {} }; new class extends Base { tokenize() {} };",
+            "var Base = class { parse() {} }; var unused = new class extends Base { tokenize() {} };",
+            "var Base = class {}; new class extends Base { field = 1; get x() { effect(); } };",
+        ] {
+            test_options(source, "", &options);
+        }
+        test_options(
+            "var Base = class {}; (new class extends Base {}, after());",
+            "after()",
+            &options,
+        );
+        test_options(
+            "export function f() { var Base = class {}; new class extends Base { parse() {} }; }",
+            "export function f() {}",
+            &options,
+        );
+        test_options(
+            "var Base = class {}; var Mid = class extends Base {}; new class extends Mid {};",
+            "",
+            &options,
+        );
+        test_same_options("use(new class extends Error {});", &options);
+        test_same_options("throw new class extends Error {};", &options);
+    }
+}
+
+#[test]
+fn test_keep_inline_class_construction_effects() {
+    let options = CompressOptions::dce();
+    for source in [
+        "new class extends Base {}; var Base = class {};",
+        "new class extends Base {}; let Base = class {};",
+        "var Base = class {}; new class extends Base {}; Base = unknown; use(Base);",
+        "var Base = class {}; do { new class extends Base {}; var Base = 0; } while (repeat());",
+        "if (condition) var Base = class {}; new class extends Base {};",
+        "f(); var Base = class {}; function f() { new class extends Base {}; }",
+        "export function f(Base) { new class extends Base {}; }",
+        "export function f(Error) { new class extends Error {}; }",
+        "import Base from 'base'; new class extends Base {};",
+        "var Base = class {}; eval(code); new class extends Base {};",
+        "var Base = function() {}; new class extends Base {};",
+        "var Base = class extends Base {}; new class extends Base {};",
+        "var Base = class extends Mid {}; var Mid = class extends Base {}; new class extends Mid {};",
+        "var Base = class {}; var Mid = class extends Base {}; mutate(Mid); new class extends Mid {};",
+        "var Base = class {}; export var Mid = class extends Base {}; new class extends Mid {};",
+        "new class extends Unknown {};",
+        "new class extends null {};",
+        "new class extends Error { constructor() {} };",
+        "new class { field = effect(); };",
+        "new class { [effect()] = 1; };",
+        "new class { static { effect(); } };",
+        "new class { static method() {} };",
+        "new (@dec class {});",
+        "new class { @dec field = 1; };",
+        "new class {}(effect());",
+        "new class {}(...args);",
+        "new class extends Error {}(Symbol());",
+        "var Base = class { constructor() { effect(); } }; new class extends Base {};",
+        "var Base = class { field = effect(); }; new class extends Base {};",
+        "var Base = class { [effect()]() {} }; new class extends Base {};",
+        "var Base = class { static { effect(); } }; new class extends Base {};",
+    ] {
+        test_same_options(source, &options);
+    }
+    test_options(
+        "var x = new class extends Base {}, Base = class {};",
+        "new class extends Base {}; var Base = class {};",
+        &options,
+    );
+    for source in [
+        "var Base = class {}; replaceGlobal(); new class extends Base {};",
+        "function f(obj) { var Base = class {}; with (obj) new class extends Base {}; }",
+        "function f(code) { eval(code); new class extends Error {}; }",
+    ] {
+        test_same_options_source_type(source, SourceType::script(), &options);
+    }
 }
 
 #[test]
@@ -884,6 +969,65 @@ fn remove_unused_assignment_expression() {
         "function foo() { bar() } foo()",
         source_type,
         &options,
+    );
+}
+
+#[test]
+fn remove_unused_assignment_keep_names() {
+    let keep_names = CompressOptions {
+        keep_names: CompressOptionsKeepNames::all_true(),
+        ..CompressOptions::smallest()
+    };
+    let function_only = CompressOptions {
+        keep_names: CompressOptionsKeepNames::function_only(),
+        ..CompressOptions::smallest()
+    };
+
+    // The assignment names the function or class, so it stays when its value is used.
+    test_same_options("function foo() { let f; return (f = () => {}).name } foo();", &keep_names);
+    test_same_options(
+        "function foo() { let f; return (f = function () {}).name } foo();",
+        &keep_names,
+    );
+    test_same_options("function foo() { let f; return (f = class {}).name } foo();", &keep_names);
+    test_same_options("function foo() { let f; return bar(f = () => {}) } foo();", &keep_names);
+    test_same_options("function foo() { let f; return g = f = () => {} } foo();", &keep_names);
+    // The class reads its name while it is evaluated, even though the value is unused.
+    test_same_options(
+        "function foo() { let f; f = class { static { bar(this.name) } } } foo();",
+        &keep_names,
+    );
+    // The value is unused, so the assignment is still removed.
+    test_options(
+        "function foo() { let f; f = () => {}, bar() } foo();",
+        "function foo() { bar() } foo();",
+        &keep_names,
+    );
+    test_options(
+        "function foo() { let f; f = class {}, bar() } foo();",
+        "function foo() { bar() } foo();",
+        &keep_names,
+    );
+    // The binding is read, so the assignment is not removed at all.
+    test_options(
+        "function foo() { let f; f = () => {}, bar(f) } foo();",
+        "function foo() { let f = () => {}; bar(f) } foo();",
+        &keep_names,
+    );
+    // Only the kinds that `keepNames` asks for.
+    test_same_options(
+        "function foo() { let f; return (f = () => {}).name } foo();",
+        &function_only,
+    );
+    test_options(
+        "function foo() { let f; return (f = class {}).name } foo();",
+        "function foo() { return (class {}).name } foo();",
+        &function_only,
+    );
+    // Names are not guaranteed without `keepNames`.
+    test_smallest(
+        "function foo() { let f; return (f = () => {}).name } foo();",
+        "function foo() { return (() => {}).name } foo();",
     );
 }
 

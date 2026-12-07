@@ -6,7 +6,7 @@
 
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
-use oxc_parser::Parser;
+use oxc_parser::Source;
 use oxc_span::{GetSpan, SourceType};
 
 use crate::fork_fixes::util::static_string;
@@ -28,7 +28,7 @@ pub fn fix(fcx: &FixCtx) -> Vec<RuleFix> {
     let Some(argument) = call.arguments.first() else { return vec![] };
     let Some(code) = static_string(argument) else { return vec![] };
     let allocator = Allocator::default();
-    if Parser::new(&allocator, code, SourceType::cjs()).parse().diagnostics.has_errors() {
+    if Source::from_str(code, SourceType::cjs(), &allocator).parse().diagnostics.has_errors() {
         return vec![];
     }
     // The line break before `}` keeps a trailing line comment in the code from swallowing it.

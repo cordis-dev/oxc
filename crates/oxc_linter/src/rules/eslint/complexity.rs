@@ -326,7 +326,7 @@ fn is_recursive_call<'a>(function_node: &AstNode<'a>, call_node: &AstNode<'a>) -
 mod tests {
     use super::*;
     use oxc_allocator::Allocator;
-    use oxc_parser::Parser;
+    use oxc_parser::Source;
     use oxc_semantic::SemanticBuilder;
     use oxc_span::SourceType;
 
@@ -407,7 +407,7 @@ mod tests {
         let source_type = SourceType::default();
 
         // Parse the source code
-        let ret = Parser::new(&allocator, js, source_type).parse();
+        let ret = Source::from_str(js, source_type, &allocator).parse();
         let program = ret.program;
 
         // Build semantic model

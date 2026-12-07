@@ -243,6 +243,51 @@ Prettier's srcset parser treats a zero density as absent and drops it.
 Only embedded languages stay as written: `<script>` / `<style>` bodies, `style` / `on*` attributes and a front matter body.
 Prettier prints `class` and `srcset` in its embed step, which `off` skips together with the embedded languages.
 
+## verbatim-embedded-body
+
+- Why: semantics (a body's lines are its code's: indenting them changes a multi-line string's value)
+- Pin: `tests/fixtures/html/verbatim-embedded-body.html`
+- Conformance:
+  - `externals/prettier/html/js/something-else.html`
+  - `externals/prettier/html/multiparser/unknown/unknown-lang.html`
+  - `externals/prettier/html/script/script.html`
+  - `externals/prettier/html/svg/embeded/svg.html`
+  - `externals/prettier/html/svg/embeded/svg.svg`
+  - `externals/prettier/html/whitespace/snippet: *` (`U+2005` should indent like `U+005F`, its body indented with a U+2005)
+  - `externals/prettier/misc/embedded-language-formatting/in-html/test.html`
+  - `externals/prettier/vue/multiparser/unknown/unknown.vue`
+  - `externals/prettier/vue/vue/interpolations.vue`
+
+```html
+<!-- input (a body that does not format: `embeddedLanguageFormatting: off`, an unknown type, a parse failure) -->
+<div>
+  <script type="text/x-unknown">
+    const s = `a
+b`
+  </script>
+</div>
+
+<!-- ours -->
+<div>
+  <script type="text/x-unknown">
+    const s = `a
+b`
+  </script>
+</div>
+
+<!-- prettier -->
+<div>
+  <script type="text/x-unknown">
+    const s = `a
+    b`
+  </script>
+</div>
+```
+
+A `<script>` / `<style>` body that does not format prints as written with its element, its lines and the whitespace at its edges included:
+the formatter cannot tell a line inside a string or a template literal from one between statements.
+Prettier dedents the body and indents it as the element's children, which writes spaces into the value of `` `a⏎b` ``.
+
 ## script-display-none
 
 - Why: semantics (whitespace added on both sides of a `script` renders between its inline neighbors)
@@ -445,6 +490,8 @@ HTML makes it a parse error that browsers ignore in text (or replace with U+FFFD
 
 A `prettier-ignore`d last child whose closing `>` its parent borrows prints its source without that `>`.
 Prettier strips it only when the next sibling borrows it, so the parent prints it a second time.
+A `prettier-ignore`d self-closing element lends nothing: its source's own end (`<br>`, `<br />`) prints with it, as written,
+where Prettier prints the parent's `/>` after it too (`<b><!-- prettier-ignore --><br /></b>` prints `<br />/></b>`).
 
 ## line-break-before-borrowed-end
 
@@ -1071,6 +1118,63 @@ The parameters of `@placeholder` and `@loading` break as other blocks' do, but t
 Angular's lexer ends the last parameter at the `)`, the whitespace before it included,
 and these two blocks read their times with an anchored pattern (`@angular/compiler` 22.2.5's `parseDeferredTime`), so Prettier's output does not compile.
 Other blocks read their parameters through a lexer that skips the whitespace, and keep the `)` on a line of its own.
+
+## angular-multiline-as-written-width
+
+- Why: cost
+- Pin: `tests/fixtures/angular/angular-multiline-as-written-width.component.html`
+- Drop when: the core printer can measure a multi-line `Text` as a whole, the way Prettier measures a string
+
+```html
+<!-- input (printWidth: 80) -->
+<div>
+  @defer (on viewport({
+      trigger: triggerXXXXXXXX,
+    }); prefetch on idle) {
+    <p>x</p>
+  }
+</div>
+
+<!-- ours: as is -->
+
+<!-- prettier -->
+<div>
+  @defer (
+    on viewport({
+      trigger: triggerXXXXXXXX,
+    });
+    prefetch on idle
+  ) {
+    <p>x</p>
+  }
+</div>
+```
+
+```html
+<!-- input (printWidth: 80) -->
+@let x = foo(
+  aaaaaaaaaaaaaaaaaaaaaaaaa,
+  bbbbbbbbbbbbbbbbbbbbbbbbb,
+  ccccccccccccccccccccccccc
+);
+
+<!-- ours: as is -->
+
+<!-- prettier (embeddedLanguageFormatting: off) -->
+@let x =
+  foo(
+  aaaaaaaaaaaaaaaaaaaaaaaaa,
+  bbbbbbbbbbbbbbbbbbbbbbbbb,
+  ccccccccccccccccccccccccc
+);
+```
+
+A block's parameters printed as written (`@placeholder`'s, `@loading`'s, any block's whose code does not format, with no dispatcher too) break where they do not fit on one line.
+Prettier measures a parameter holding a line break by its lines' widths summed, the core printer up to its first line break (`oxc_formatter_core`'s FORMATTER_POLICY.md "Text width").
+Ours sums them from column 0, the block's column being unknown when building the IR:
+a top-level block matches, a nested one pushed over only by its column stays on one line.
+A `@let` value printed as written (with no dispatcher, or a comment in it) breaks after the `=` by its first line only, where Prettier sums its lines.
+Layout-only, and only for a parameter holding a line break or such a value printed as written: the Angular externals hold neither.
 
 ## angular-block-name-with-line-break
 

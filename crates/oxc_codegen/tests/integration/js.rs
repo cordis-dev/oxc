@@ -1,7 +1,7 @@
 use oxc_allocator::Allocator;
 use oxc_ast::{ast::*, builder::AstBuilder};
 use oxc_codegen::{Codegen, CodegenOptions, IndentChar};
-use oxc_parser::Parser;
+use oxc_parser::Source;
 use oxc_semantic::SemanticBuilder;
 use oxc_span::{SPAN, SourceType};
 
@@ -192,7 +192,6 @@ fn private_in() {
         ("a = (#x in o) || o", "a=(#x in o)||o"),
         ("a = o || (#x in o)", "a=o||(#x in o)"),
         ("a = (#x in o) ? 1 : 2", "a=(#x in o)?1:2"),
-        ("a = () => (#x in o)", "a=()=>(#x in o)"),
         ("a = 1 * (#x in o == 1)", "a=1*(#x in o==1)"),
         ("a = (() => #x in o)", "a=(()=>#x in o)"),
     ] {
@@ -339,6 +338,13 @@ fn for_stmt() {
         "for (var a = 1 || (2 in {}) in { x: 1 }) count++;\n",
     );
 
+    // Arrows in a `for` init are wrapped: JavaScriptCore rejects `in` in their params or
+    // block body there (https://bugs.webkit.org/show_bug.cgi?id=313669).
+    test_minify("for (a = () => { 'x' in o };;);", "for(a=(()=>{`x`in o});;);");
+    test_minify("for (a = (e = 'x' in o) => e;;);", "for(a=((e=`x`in o)=>e);;);");
+    test_minify("for (var a = (e) => ('x' in o);;);", "for(var a=(e=>`x`in o);;);");
+    test_minify_same("a=()=>{`x`in o};for(;;b=()=>{`x`in o});");
+
     // A `for...of` head may not start with `let` or `async`; `for...in` may.
     test("for ((let) of x);", "for ((let) of x);\n");
     test("for ((async) of x);", "for ((async) of x);\n");
@@ -431,7 +437,7 @@ fn print_with_renamed_root_binding(
     minify: bool,
 ) -> String {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type).parse();
+    let parsed = Source::from_str(source, source_type, &allocator).parse();
     assert!(parsed.diagnostics.is_empty(), "Parse errors: {:?}", parsed.diagnostics);
     let semantic = SemanticBuilder::new().build(&parsed.program);
     assert!(semantic.diagnostics.is_empty(), "Semantic errors: {:?}", semantic.diagnostics);
@@ -1414,13 +1420,13 @@ fn surrogate_lead_byte_characters() {
 
 #[test]
 fn module_export_name_with_lone_surrogate() {
-    use oxc_parser::Parser;
     use oxc_span::SourceType;
     use oxc_str::JSStrBuilder;
 
     // The parser rejects such a name, but a built AST can contain one.
     let allocator = Allocator::new();
-    let mut parsed = Parser::new(&allocator, "export { x as 'a' };", SourceType::mjs()).parse();
+    let source = Source::from_str("export { x as 'a' };", SourceType::mjs(), &allocator);
+    let mut parsed = source.parse();
     let Statement::ExportNamedDeclaration(decl) = &mut parsed.program.body[0] else {
         panic!("expected export declaration");
     };
@@ -1439,7 +1445,6 @@ fn module_export_name_with_lone_surrogate() {
 
 #[test]
 fn js_str_round_trip() {
-    use oxc_parser::Parser;
     use oxc_span::SourceType;
     use oxc_str::JSStrBuilder;
 
@@ -1459,7 +1464,7 @@ fn js_str_round_trip() {
     ];
     for &units in cases {
         for (minify, ascii_only) in [(false, false), (false, true), (true, false), (true, true)] {
-            let mut parsed = Parser::new(&allocator, "consume('');", source_type).parse();
+            let mut parsed = Source::from_str("consume('');", source_type, &allocator).parse();
             assert!(parsed.diagnostics.is_empty());
             let Statement::ExpressionStatement(statement) = &mut parsed.program.body[0] else {
                 panic!("expected expression statement");
@@ -1479,7 +1484,7 @@ fn js_str_round_trip() {
                 .with_options(CodegenOptions { minify, ascii_only, ..CodegenOptions::default() })
                 .build(&parsed.program)
                 .code;
-            let reparsed = Parser::new(&allocator, &output, source_type).parse();
+            let reparsed = Source::from_str(&output, source_type, &allocator).parse();
             assert!(reparsed.diagnostics.is_empty(), "{output}");
             assert!(!ascii_only || output.is_ascii(), "{output}");
             let Statement::ExpressionStatement(statement) = &reparsed.program.body[0] else {
@@ -1507,7 +1512,6 @@ fn jsx_sequence_expression() {
 
 #[test]
 fn jsx_attribute_with_lone_surrogate_value() {
-    use oxc_parser::Parser;
     use oxc_span::SourceType;
     use oxc_str::{JSStr, JSStrBuilder};
     use oxc_syntax::xml_entities::decode_entities;
@@ -1516,12 +1520,12 @@ fn jsx_attribute_with_lone_surrogate_value() {
     // including literal entity text next to a lone surrogate.
     let allocator = Allocator::new();
     let source_type = SourceType::jsx();
-    let mut parsed = Parser::new(
-        &allocator,
+    let source = Source::from_str(
         "<div a=\"x\" b=\"y\" c=\"z\" d=\"w\" e=\"x\" f=\"y\" />;",
         source_type,
-    )
-    .parse();
+        &allocator,
+    );
+    let mut parsed = source.parse();
     assert!(parsed.diagnostics.is_empty());
     let Statement::ExpressionStatement(statement) = &mut parsed.program.body[0] else {
         panic!("expected expression statement");
@@ -1553,7 +1557,7 @@ fn jsx_attribute_with_lone_surrogate_value() {
     for minify in [false, true] {
         let options = CodegenOptions { minify, ..CodegenOptions::default() };
         let output = Codegen::new().with_options(options.clone()).build(&parsed.program).code;
-        let reparsed = Parser::new(&allocator, &output, source_type).parse();
+        let reparsed = Source::from_str(&output, source_type, &allocator).parse();
         assert!(reparsed.diagnostics.is_empty(), "{output}");
         let Statement::ExpressionStatement(statement) = &reparsed.program.body[0] else {
             panic!("expected expression statement: {output}");

@@ -7,7 +7,7 @@
 
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
-use oxc_parser::Parser;
+use oxc_parser::Source;
 
 use crate::{
     fixer::{FixKind, RuleFix},
@@ -36,7 +36,7 @@ pub fn fix(fcx: &FixCtx) -> Vec<RuleFix> {
     // Upstream reports any `${` followed by `}`, so the placeholders may not be valid code: `'${}'`
     // or `'${a b}'` would become a syntax error.
     let allocator = Allocator::default();
-    if Parser::new(&allocator, &out, *fcx.ctx.source_type()).parse().diagnostics.has_errors() {
+    if Source::from_str(&out, *fcx.ctx.source_type(), &allocator).parse().diagnostics.has_errors() {
         return vec![];
     }
     vec![fcx.fixer(FixKind::Suggestion).replace(span, out).with_message("Use a template literal")]

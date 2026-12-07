@@ -14,7 +14,7 @@
 use std::{fmt::Write as _, path::Path, sync::Arc, time::Instant};
 
 use oxc_allocator::Allocator;
-use oxc_parser::Parser;
+use oxc_parser::Source;
 use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
@@ -65,7 +65,7 @@ fn build_linter(kind: FixKind, entry: &Entry) -> Linter {
 
 fn lint(linter: &Linter, path: &Path, source: &str, source_type: SourceType) -> Vec<Message> {
     let allocator = Allocator::default();
-    let ret = Parser::new(&allocator, source, source_type).parse();
+    let ret = Source::from_str(source, source_type, &allocator).parse();
     let semantic = SemanticBuilder::new_linter().build(&ret.program).semantic;
     let module_record = Arc::new(ModuleRecord::new(path, &ret.module_record, &semantic));
     linter.run(
@@ -78,7 +78,7 @@ fn lint(linter: &Linter, path: &Path, source: &str, source_type: SourceType) -> 
 /// Parse errors plus semantic syntax errors (redeclarations, invalid assignment targets, ...).
 fn errors(source: &str, source_type: SourceType) -> Vec<String> {
     let allocator = Allocator::default();
-    let ret = Parser::new(&allocator, source, source_type).parse();
+    let ret = Source::from_str(source, source_type, &allocator).parse();
     let semantic = SemanticBuilder::new().with_check_syntax_error(true).build(&ret.program);
     ret.diagnostics
         .errors()
